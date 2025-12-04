@@ -1,0 +1,706 @@
+---
+title: "ANALYSE DU TAUX DE CHOMAGE DES PAYS EUROPEENS EN 2022"
+author:
+- FOFANA Ladji Mohamed
+- DELAR Emmarius
+date: "Jeudi 11 Janvier 2024"
+output:
+  pdf_document: default
+  html_notebook: default
+---
+
+<br/>
+<hr/>
+<br/>
+
+# **PLAN**
+## - **I - Collecte et traitement des données**
+## - **II - Description des données**
+## - **III - Spécification du modèle**
+## - **IV - Tests de validation des hypothèses des MCO**
+## - **V - Introduction de la variable indicatrice dans le modèle final**
+
+<br>
+<hr/>
+<br/>
+
+```{r, echo=F, include=FALSE, warning=FALSE}
+#Chargement des packages
+library(knitr)
+library(readr)
+library(ggplot2)
+library(gridExtra)
+library(corrplot)
+library(FactoMineR) #Pour l'ACP
+library(stargazer) #Mise en forme des resultats de la regression
+library(car)
+library(leaps) #Pour rechercher modele minisant le BIC
+library(lmtest) #Pour les tests de validation
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, comment = NA)
+setwd( getwd() )
+```
+
+
+\newpage
+## **Introduction **
+Le chômage est un indicateur macroéconomique complexe qui fournit des informations sur la santé du marché du travail d’un pays et, plus généralement, sur son économie. L’objectif de cette étude est de tenter de mettre en évidence l’influence de différents indicateurs macroéconomiques sur le taux de chômage. À l'issue de cette étude, nous serons en mesure d’identifier les variables susceptibles d'impact sur le taux de chômage et de prévoir les effets d'un choc ou d'une politique publique sur celui-ci.
+
+<br>
+<br/>
+
+## **Problématique : **  
+
+Quels sont les indicateurs communs aux différents pays européens permettant d’expliquer des variations du taux de chômage ? 
+
+
+En se basant sur la théorie de la régression linéaire, nous allons chercher à estimer un modèle du type : 
+
+$Jobless.Rate = \hat{\beta_0} + \hat{\beta_1}GDPPA + \hat{\beta_2} GDP.Year.over.Year + \hat{\beta_3} GDP.Quarter.over.Quarterr + \hat{\beta_4}Inflation.Rate + \hat{\beta_5}Interest.Rate + \hat{\beta_6}Debt.GDP + \hat{\beta_7}Current.Account + \hat{\beta_8}Gov..Budget + \hat{\beta_9}indicatrice$
+
+Avec : 
+
+  * $Jobless.Rate :$ taux de chômage  
+  * $GDPPA :$ PIB pa habitant
+  * $GDP.Year.over.Year :$  le taux de croissance annuel du PIB
+  * $GDP.Quarter.over.Quarterr :$  le taux de croissance trimestriel du PIB
+  * $Inflation.Rate :$  le taux d'inflation
+  * $Interest.Rate :$  le taux d'intérêt
+  * $Debt.GDP :$  le ratio dette/PIB
+  * $Current.Account :$  la balance du compte courant
+  * $Gov..Budget :$  le solde budgetaire du gouvernement
+  * $indicatrice :$  Variable indicatrice séparant les 15 premiers pays ayant intégré l'Union Européenne
+
+
+
+# **I - Collecte et traitement des données**
+
+## a) Présentation du jeu de données
+
+
+Les données utilisées pour notre étude proviennent du site Kaggle. Le jeu de données regroupe des informations mesurées en 2022 sur l'économie d'une quarantaine de pays européens ("Country"), à savoir le taux de chômage ("Jobless.Rate"), qui représente la part de la population active sans emploi sur l'ensemble de la population active.
+
+Les variables exogènes que nous allons inclure dans notre modèle sont les suivantes :
+
+- **GDPPA :** (PIB par habitant en millier) est le ratio entre le PIB et la population. Il a été calculé à partir des données présentes dans notre jeu de données Kaggle, en faisant le rapport entre les variables GDP et Population.
+
+- **GDP :** (PIB) mesure la production économique d'un pays en milliard de dollars (constant 2022). Un PIB élevé peut indiquer une économie plus dynamique avec davantage d'opportunités sur le marché du travail. On s'attend donc à obtenir une relation inverse avec le taux de chômage.
+
+- **Population :**  est la population recensée en 2022 en million. La population a un impact sur le GDP. Nous pourrons éventuellement diviser la variable GDP par la variable population de sorte à obtenir le PIB en milliard de dollars par million d'habitants.
+
+- **Inflation.Rate :** (Inflation) mesure l'évolution des prix à la consommation. Une inflation élevée peut entraîner une diminution du pouvoir d'achat des consommateurs et une rigidité sur le marché des biens et services. On s'attend donc à obtenir une relation positive avec le taux de chômage.
+
+- **Interest.Rate :** (Taux d'intérêt) est le taux d'intérêt accordé aux entreprises en 2022. Un taux d'intérêt bas encourage les emprunts, ce qui incite les entreprises à augmenter leur capacité de production et donc à créer plus de demande sur le marché du travail. On s'attend donc à obtenir une relation inverse avec le taux de chômage.
+
+- **Current.Account :** (Balance du compte courant) mesure, par la différence entre les importations et les exportations en pourcentage du PIB, la dépendance d'un pays vis-à-vis des pays étrangers pour l'année 2022. Si un pays importe beaucoup plus qu'il ne produit, on pourrait s'attendre à une relation positive avec le taux de chômage.
+
+- **Debt.GDP :** mesure la part de la dette publique d'un pays sur son PIB en 2022.
+
+- **Gov..Budget :**  mesure le solde budgétaire du gouvernement en 2022 (s'il est négatif, il y a déficit, sinon excédant).
+
+- **GDP.Year.over.Year :** mesure le taux de croissance annuel du PIB. 
+
+- **GDP.Quarter.over.Quarterr :**  mesure le taux de croissance trimestriel du PIB.
+
+
+
+## b) Traitement du jeu de données
+
+Dans un premier temsp il est important d'analyser l'intégrité du jeu de données afin de repérer les éventuelles erreurs de saisie, les valeurs manquantes et tout autres anomalies.
+
+```{r,echo=F}
+base = read.table("data/Economy_Indicators.csv" , sep = ",", dec = "." , header = T , na.strings = "NA" , row.names = "Country")
+base$GDPPA = (base$GDP)/base$Population
+base = base[, c("Jobless.Rate","GDPPA","GDP.Year.over.Year","GDP.Quarter.over.Quarterr",
+         "Interest.Rate","Inflation.Rate","Gov..Budget","Debt.GDP","Current.Account","Population")]
+
+base$indicatrice = 0
+premier_paysEU = c("Belgium", "Germany", "France", "Luxembourg", "Netherlands", "Finland", "United Kingdom", 
+                   "Sweden", "Italy", "Austria", "Ireland", "Greece", "Spain", "Denmark", "Portugal")
+base[which(rownames(base) %in% premier_paysEU), "indicatrice"] = 1
+
+```
+
+
+```{r, echo=F, include=F}
+head(base)
+#La première ligne du tableau concerne la zone euro, regroupe des données agrégées sur 27 pays déjà présent notre base de données, 
+#on va préférer la mettre de coté.
+```
+
+
+```{r, echo=F}
+stargazer(base, type = "text", title = "Résumé statistique des variables")
+```
+
+On observe également deux valeurs manquantes pour le taux de croissance trimestrielle du PIB et une valeur manquante pour les taux d'intérêt.
+
+```{r, echo=F, include=FALSE}
+#Individu ayant des valeur manquante pour la variable : GDP.Quarter.over.Quarterr
+base[which(is.na(base$GDP.Quarter.over.Quarterr)), ]
+
+#Individu ayant des valeur manquante pour la variable : Interest.Rate
+# base[which(is.na(base$Interest.Rate)),] #<----- Renvoi le Kosovo (deja renvoyé)
+```
+
+La Biélorussie n'a pas de valeur renseignée pour son taux de croissance trimestriel du PIB, et le Kosovo n'a pas de valeur renseignée pour son taux de croissance trimestriel ni pour son taux d'intérêt. Nous avons donc choisi de les mettre de côté pour le moment.
+
+
+```{r, echo=F}
+#Elimination des lignes contenant des valeurs manquante
+base = na.omit(base[-which(row.names(base)=="Euro Area"),])
+```
+
+
+\newpage
+# **II - Description des données**
+
+Toujours dans le but de détecter d'éventuelles anomalies ou encore de prévenir d'éventuels problèmes au cours de notre modélisation, nous effectuerons en premier lieu une analyse individuelle des variables. Ensuite, nous analyserons leur corrélation.
+
+## A) Statistiques Descriptives univarier 
+
+```{r, echo=F, include=F}
+# Création d'une fonction pour les boxplots
+graph_TD.bp <- function(uneVariable){
+  ggplot(data = base, aes_string(x = "factor(0)", y = uneVariable)) +
+    geom_boxplot() + xlab("") + ylab("") + ggtitle(uneVariable)
+}
+
+# Appliquer la fonction aux différentes variables
+p0.bp <- graph_TD.bp("Jobless.Rate")
+p1.bp <- graph_TD.bp("GDPPA")
+p2.bp <- graph_TD.bp("Interest.Rate")
+p3.bp <- graph_TD.bp("Inflation.Rate")
+p4.bp <- graph_TD.bp("Gov..Budget")
+p5.bp <- graph_TD.bp("Debt.GDP")
+p6.bp <- graph_TD.bp("Current.Account")
+p7.bp <- graph_TD.bp("GDP.Year.over.Year")  
+p8.bp <- graph_TD.bp("GDP.Quarter.over.Quarterr")  
+# Organiser les boxplots en grille
+
+
+```
+
+<br/>
+**Boxplot du PIB en milliard ($), de la Population en million, et du taux d'intérêt**
+```{r, echo=F, fig.align="center"}
+grid.arrange(p0.bp, p1.bp, p2.bp , ncol = 3)
+```
+
+On observe sur ce premier regroupement de boxplot une forte variabilité du PIB par habitant (GDPPA), d'autant plus forte une fois la médiane passée. De même pour le taux d'intérêt (Interest.Rate), les valeurs sont très dispersées au-delà de la médiane, et il y a quatre pays qui se distinguent des autres. Le taux de chômage, quant à lui, est plus équilibré (moins de dispersion), et seulement deux valeurs semblent se distinguer des autres.
+
+
+
+<br/>
+**Boxplot du taux d'inflation, de croissance annuel du PIB, et de croissance trimestriel**
+
+
+```{r, echo=F, fig.align="center"}
+grid.arrange(p3.bp, p8.bp, p7.bp , ncol = 3)
+```
+De même sur cette seconde représentation on observe un individus qui semble se distinguer énormement des autres.
+
+<br/>
+**Boxplot du budget de l'Etat, de la part de la dette, et de la balance du compte courant**
+
+```{r, echo=F, fig.align="center"}
+grid.arrange(p4.bp, p5.bp, p6.bp , ncol = 3)
+```
+Sur cette dernière représentent on constate une distribution pratiquement proportionel à la médiane.
+
+
+```{r, echo=F, include=F}
+#Pays prenant la valeur la plus forte par variable
+rownames(base[apply(base, 2, which.max),])
+
+#Pays prenant la valeur la plus faible par variable
+rownames(base[apply(base, 2, which.min),])
+
+base =  base[-which(row.names(base)=="Ukraine"),]
+```
+
+
+L'Ukraine, de par sa situation actuelle, prend des valeurs extrêmes pour les variables taux d'intérêt, PIB par habitant et taux de croissance annuel du PIB. Pour l'année 2022, il n'est pas pertinent, au vu des circonstances, d'intégrer l'Ukraine dans notre modèle de prédiction, car elle risquerait de perturber notre estimation statistique des autres pays.
+
+
+<br/>
+
+## B) Statistiques bivarier
+
+```{r, echo=F, include=F}
+# Création d'une fonction pour créer des graphiques
+graph_TD <- function(uneVariable){
+  ggplot(data = base, aes_string(x = uneVariable, y = "Jobless.Rate")) + geom_point() 
+}
+```
+
+```{r, echo=F, include=F}
+# Graphique du taux de chômage en fonction de chaque variable 1 à 1
+p1 <- graph_TD("GDPPA")
+p2 <- graph_TD("Interest.Rate")
+p3 <- graph_TD("Inflation.Rate")
+p4 <- graph_TD("Gov..Budget")
+p5 <- graph_TD("Debt.GDP")
+p6 <- graph_TD("Current.Account")
+p7 <- graph_TD("GDP.Year.over.Year")
+p8 <- graph_TD("GDP.Quarter.over.Quarterr") 
+```
+
+
+```{r, echo=F, fig.align="center"}
+grid.arrange(p1,  p2, p7, p8, ncol = 2)
+```
+On n'observe aucune relation linéaire pour aucune des quatre variables. Sur les graphiques du taux d'intérêt (Interest.Rate), les points sont regroupés et aucune forme de dépendance ne semble se dessiner. Sur le graphique du PIB par habitant (GDPPA), on distingue une légère corrélation négative mais non linéaire, se rapprochant davantage d'une relation log-linéaire.
+
+Il n'y a pas de relation linéaire ni de corrélation apparente. Au vu des précédents boxplots et de ces graphiques, la variable du taux de croissance annuel du PIB (GDP.Year.over.Year) et du taux de croissance trimestriel du PIB (GDP.Quarter.over.Quarter) ne montrent pas de relations évidentes.
+
+
+<br/>
+```{r, echo=F, fig.align="center"}
+grid.arrange(p3, p4, p5, p6,  ncol = 2)
+```
+
+
+Le taux d'inflation (Inflation.Rate) n'a pas de relation linéaire avec le taux de chômage (Jobless.Rate). Les individus se concentrent tous dans une zone, à l'exception de deux individus atypiques.
+
+Le ratio dette/PIB (Debt.GDP) montre une légère relation linéaire avec la variable à expliquer, ainsi qu'une corrélation positive mais faible.
+
+Le solde budgétaire du gouvernement (Gov..Budget) a une relation légèrement linéaire et une corrélation négative avec le taux de chômage.
+
+La mesure du compte courant (Current.Account) a une relation linéaire peu prononcée et une corrélation négative avec le taux de chômage.
+
+**Synthèse :**
+Il semble y avoir de nombreux points aberrants pour chaque variable, ce qui pourrait entraîner des effets de levier sur notre estimation. De plus, les relations un à un entre la variable à expliquer (le taux de chômage) et les variables explicatives ne semblent pas (ou très faiblement) être des relations linéaires. Nous testerons plusieurs transformations sur nos variables.
+
+
+<br/>
+
+```{r, echo=F, include=F, warning=FALSE}
+#Gestion de la mémoire
+objet = c("graph_TD","graph_TD.bp","p0.bp","p1","p1.bp","p2","p2.bp","p3","p3.bp","p4","p4.bp","p5",
+          "p5.bp","p6","p6.bp","p7","p7.bp","p8","p8.bp")
+rm(list=objet)
+```
+
+## C) Analyse de corrélation et ACP
+<br/>
+
+**Tableau de corrélation**
+
+```{r, echo=F, include=F}
+# La variable dépendante est Jobless.Rate
+base <- base[, c("GDPPA", "GDP.Year.over.Year", "GDP.Quarter.over.Quarterr", "Interest.Rate", "Inflation.Rate", "Gov..Budget", "Debt.GDP", "Current.Account", "Jobless.Rate")]
+
+# Calcul des corrélations
+correlation_matrix <- cor(base)
+# Modifier la taille de la sortie
+options(repr.plot.width = 8, repr.plot.height = 10)
+
+# Corrélation avec la variable dépendante (Jobless.Rate)
+cor_with_dependent <- correlation_matrix["Jobless.Rate", -10]
+
+
+```
+
+
+```{r, echo=FALSE, fig.align="center"}
+# Affichage de la matrice de corrélation
+corrplot(cor(base), method = "circle", tl.cex = 0.5, tl.col = "black", diag = F, type="upper" )
+
+```
+Nous constatons que le taux de croissance annuel du PIB (GDP.Year.over.Year) est fortement corrélé au taux de croissance trimestriel du PIB (GDP.Quarter.over.Quarterr). Nous choisirons de supprimer la variable (GDP.Quarter.over.Quarterr), ce qui nous permettra de réintégrer la Biélorussie dans la liste des individus de notre jeu de données (données que nous avions omises car elle avait une valeur manquante pour cette variable).
+
+```{r, echo=F, include=F}
+#Rajout de Belorus
+base2 = read.table("data/Economy_Indicators.csv" , sep = ",", dec = "." , header = T , na.strings = "NA" , row.names = "Country")
+
+base2$GDPPA = (base2$GDP)/base2$Population
+
+#Suppression de la variable
+base2 = base2[, c("Jobless.Rate","GDPPA","GDP.Year.over.Year","Interest.Rate",
+                  "Inflation.Rate","Gov..Budget","Debt.GDP","Current.Account")]
+
+base2 = na.omit(base2[-which( row.names(base2)=="Euro Area" | row.names(base2)=="Ukraine"),])
+
+base2$indicatrice = 0
+base2[which(rownames(base2) %in% premier_paysEU), "indicatrice"] = 1
+```
+
+
+<br/>
+
+**ACP**
+
+Au-delà de trois dimensions, il est assez compliqué de visualiser graphiquement la relation entre plusieurs variables. Nous allons donc passer par l'analyse factorielle des correspondances qui pourra nous permettre de déceler les variables qui se ressemblent et les pays qui se ressemblent, ainsi que ceux qui sont opposés.
+
+L'Analyse en Composantes Principales (ACP) est un outil statistique puissant pour explorer les relations complexes entre plusieurs variables. Dans le contexte de notre projet visant à analyser l'impact des variables économiques sur le taux de chômage dans les pays européens, l'ACP nous permettra de visualiser les similarités entre les pays et les relations entre les variables.
+
+```{r, echo=FALSE}
+
+acp_base2 = PCA(base2, scale.unit = T, quanti.sup = c("Jobless.Rate") , graph=F)
+```
+
+### Représentation des individus
+```{r, echo=F, fig.align="center"}
+plot(acp_base2, choix = "ind")
+```
+
+
+**Description du Premier Axe**
+
+Le premier axe de l'ACP met en évidence des tendances générales parmi les pays européens en termes de taux de chômage. Certains pays tels que la Moldavie et la Turquie sont négativement corrélés avec cet axe, indiquant qu'ils ont tendance à avoir des taux de chômage plus élevés. À l'opposé, l'Irlande, le Luxembourg et la Norvège sont positivement corrélés, suggérant des taux de chômage plus bas. Les pays situés proches de l'origine ne contribuent pas significativement à la formation de cet axe.
+
+**Description du Deuxième Axe**
+
+Le deuxième axe de l'ACP révèle des distinctions supplémentaires parmi les pays européens. Des pays tels que la Russie et la Norvège sont positivement corrélés avec le deuxième axe, suggérant des caractéristiques économiques particulières. En revanche, la Grèce est négativement corrélée avec cet axe, indiquant des conditions économiques différentes. Ces pays contribuent fortement à la formation du deuxième axe.
+
+
+```{r, echo=F, fig.align="center"}
+plot(acp_base2, choix = "var")
+```
+
+
+**Description des Pays et des Variables en Fonction des Axes**
+
+- Variables Corrélées négativement au Premier Axe (ex. Taux d'Intérêt et Inflation)
+
+Le taux d'intérêt et l'inflation sont corrélés négativement au premier axe. Les pays tels que la Russie et la Turquie se distinguent par des taux d'intérêt et d'inflation relativement élevés.
+
+- Variables Corrélées positivement au Premier Axe (ex. Budget du Gouvernement, Compte Courant, PIB par Tête)
+
+Le budget du gouvernement, le compte courant et le PIB par habitant sont corrélés positivement au premier axe. Les pays comme la Norvège, le Luxembourg et l'Irlande affichent des valeurs élevées pour ces variables, suggérant une gestion économique favorable.
+
+- Variables Corrélées négativement au Deuxième Axe (ex. Dette Publique)
+
+La dette publique est fortement corrélée négativement au deuxième axe. La Grèce se distingue en tant que pays européen présentant une dette publique significative, tandis que la Russie affiche une dette publique plus faible.
+
+En résumé, l'ACP offre des insights précieux sur la structure sous-jacente des données économiques des pays européens, permettant de discerner les tendances communes et les spécificités qui peuvent influencer le taux de chômage. Ces observations seront utiles pour la modélisation ultérieure à l'aide de la régression linéaire, conformément à notre objectif d'analyser l'impact des variables économiques sur le taux de chômage. Il sera nécessaire d'appliquer une transformation à certaines variables afin d'obtenir une relation linéaire avec le taux de chômage.
+
+
+### colinéarités  
+
+
+
+```{r, echo=F, warning=F}
+# Supposons le modèle de régression linéaire suivant après avoir supprimé les variables explicatives fortement corrélées
+modele = lm(Jobless.Rate ~ Interest.Rate + Current.Account + GDP.Year.over.Year + Inflation.Rate + Gov..Budget + Debt.GDP + GDPPA, data = base2)
+
+# Calculer les facteurs d'inflation de la variance (VIF)
+vif_values = vif(modele)
+vif_values_sqrt = sqrt(vif_values)
+
+# Afficher les valeurs VIF et leurs racines carrées
+print("Valeurs VIF :")
+print(vif_values)
+print("Racine carrée des valeurs VIF :")
+print(vif_values_sqrt)
+
+stargazer(modele, type="text", title="Modèle initial")
+```
+ semble que notre modèle n'explique que 16 % de la variance, suggérant une capacité limitée à expliquer les variations observées dans les données. De plus, nous observons seulement trois variables significatives au seuil de 10 %, indiquant que peu de facteurs ont une influence notable sur le phénomène étudié. Par ailleurs, seule la constante du modèle est significative au seuil de 1 %, soulignant une certaine insuffisance dans la capacité des variables à expliquer les variations du modèle.
+ 
+**Nous ferrons donc des modifications dans la partie specification du modele .**
+
+# **III - Specification du modele**
+
+
+Après les analyses ci-dessus, il est évident que le modèle nécessite une spécification appropriée. Des problèmes tels que des problèmes de linéarité entre les variables explicatives, des problèmes de corrélation et des effets significatifs insuffisants des coefficients ont été identifiés et résolus en supprimant certaines variables. 
+
+Nous allons explorer d'autres modèles.
+
+## A) Sélection du modèle
+
+```{r, echo=F, warning=F}
+# modèle LOG-Niveau
+modele1 <- lm(log(Jobless.Rate) ~  Interest.Rate+ GDP.Year.over.Year  + Inflation.Rate + Gov..Budget + Debt.GDP + Current.Account + GDPPA, data=base2)
+
+# modèle LOG-LOG: 
+modele2 <- lm(log(Jobless.Rate) ~ Interest.Rate + GDP.Year.over.Year + Inflation.Rate + Gov..Budget + log(Debt.GDP) + Current.Account + log(GDPPA), data = base2)
+
+stargazer(modele, modele1, modele2, type="text", title = "Resumé des différents modèles")
+```
+
+Dans ce tableau, le modèle initial (1) en Niveau-Niveau est représenté en premier, suivi du modèle Log-Niveau (2), puis du modèle Log-Log (3).
+
+Comme anticipé lors de l'étude graphique, les variables brutes n'ayant pas de relation linéaire avec le taux de chômage, le modèle de régression linéaire estimé (1) est mal ajusté et n'explique que très peu des variations. La seule transformation en logarithme (2) de la variable taux de chômage double le coefficient de détermination du modèle initial (1). Le modèle Log-Log permet d'améliorer cet ajustement avec une augmentation significative du $R^2$ ajusté. Il a le $R^2$ ajusté le plus élevé de l'ensemble des ajustements réalisés et le plus de variables significatives, c'est donc celui-ci que nous garderons.
+
+Bien que notre modèle final (Log-Log) soit globalement satisfaisant selon le test de Fisher, nous effectuerons une sélection de variables selon le critère du BIC afin de voir s'il est nécessaire d'omettre certaines variables.
+
+## B) Sélection des variables et interprétation
+
+```{r, echo=F, fig.align="center"}
+#Mise en place de la selection
+recherche = regsubsets(log(Jobless.Rate) ~ Interest.Rate + GDP.Year.over.Year + Inflation.Rate + Gov..Budget + log(Debt.GDP) + Current.Account + log(GDPPA),
+                       nbest = 1, nvmax = 10, method = "backward", data=base2)
+
+plot(recherche, scale= "bic", main = "Evaluation du BIC pour les sous-modèles \n engendré par le modèle final")
+```
+
+Le modèle retenu par la méthode backward en minimisant le critère du BIC est le sous-modèle sans les variables solde budgetaire du gouvernement (Gov..Budget), taux de croissance annuel du PIB (GDP.Y.over.Y) et balance du compte courant (Current.Account). N'étant pas essentielle pour notre analyse, nous allons donc éliminer le taux de croissance annuel du PIB et la balance du compte courant du modèle et garder le budget gouvernemental nécessaire pour notre modélisation.
+
+```{r, echo=FALSE, warning=F}
+modele_final = lm(log(Jobless.Rate) ~ Interest.Rate + Inflation.Rate + log(Debt.GDP) + log(GDPPA) + Gov..Budget, data = base2)
+
+stargazer(modele_final, type="text", title = "Resumé du modèle finale")
+
+```
+
+Notre modèle final : $Log(Jobless.Rate) = \hat{\beta_0} + \hat{\beta_1}*Interest.Rate + \hat{\beta_2}*Inflation.Rate +  \hat{\beta_3}*Log(Debt.GDP) + \hat{\beta_4}*Log(GDPPA) + \hat{\beta_5}*Gov..Budget$,  est globalement très satisfaisant avec une statistique de Fisher de 7.881. Avec un coefficient de corrélation ajusté $R_a^2$ à 0.475, notre modèle explique près de 50% de la variation du taux de chômage. Avant de d'effectuer les interprétations des différents coeffcient, il est important de tester validation des hypothèses des MCO .
+
+```{r, echo=F, include=F, warning=FALSE}
+#Gestion de la mémoire
+objet = c("acp_base2","base","cor_with_dependent", "correlation_matrix","vif_values","vif_values_sqrt")
+rm(list=objet)
+```
+
+
+# **IV - Tests de validation des hypothèses des MCO**
+
+## A) Tests d'hypothèses
+
+**- Test de l'Hétéroscédasticité (Test de Breusch-Pagan)**
+
+
+```{r, echo=F}
+# Test de Breusch-Pagan
+bptest(modele_final)
+
+```
+Le test de Breusch-Pagan suggère qu'il n'y a pas des signes d'hétéroscédasticité dans les résidus car
+La p-value est 0.1884 > 0.05 on accepte donc l'hypothese null .
+
+
+**- Test d'Autocorrélation des Résidus (Test de Durbin-Watson)**
+
+```{r, echo=F}
+# Test de Durbin-Watson
+durbinWatsonTest(modele_final)
+```
+Le test de Durbin-Watson ne montre pas de signes d'autocorrélation des résidus car la p-value >0.05.
+
+Visualisons cela graphiquement :
+
+```{r, echo=F}
+# Graphique de dispersion des résidus
+residus = modele_final$residuals
+plot(residus, type = "b", main = "Graphique de Dispersion des Résidus", xlab = "Ordre des Observations", ylab = "Résidus")
+```
+
+Graphiquement on constate qu'il n'y pas d'auto correlation des residus.
+
+**-Test de Normalité des Résidus**
+
+```{r, echo=F}
+# Test de normalité des résidus
+shapiro.test(residus)
+```
+Ayant moins de 50 observation, le test de noramlité de Shapiro est le plus adapté à nos données. Les résultas du test de normalité des résidus indique que les résidus semblent bien suivre une distribution normale.
+
+Visualisons cela graphiquement :
+
+```{r, echo=FALSE}
+# QQ-plot pour le test de normalité des résidus
+qqPlot(residus, main="QQ-Plot pour le Test de Normalité des Résidus")
+```
+Les points du plot suivent approximativement une droite, nous en déduisons donc que les résidus sont normalement distribués. Cependant nous avons quelques individus atypiques qui sortent de l'intervalle notamment le Luxembourg.
+
+
+**Test de nullité de l'esperence des erreurs**
+
+```{r, echo=F}
+mean(residus)
+```
+La nullite de l'esperence des erreurs est bien verifier
+
+**Absence de multicolinearité**
+```{r, echo=F}
+vif(modele_final)
+```
+On constate que le vif de chaque facteur explicatif est inferieur à 4 par consequent  les facteur explicatif ne sont pas colineaire entre eux, ce qui est plutot bon signe .
+
+
+Les Hypotheses des MCO sont bien respecté par consequent, nous validons notre methode d'estimation .
+
+**Qualité d'ajustement**
+
+```{r, echo=F}
+# Ajoutons l'estimation des valeurs ajustées
+y_pred <- predict(modele_final, newdata = base2)
+# Calculons le RMSE
+rmse <- sqrt(mean((log(base2$Jobless.Rate) - y_pred)^2))
+# Affichons le RMSE dans le résumé
+cat("RMSE :", rmse, "\n\n")
+```
+Une valeur de RMSE de 0.36 suggère que le modèle a une grande précision dans la prédiction du logarithme du taux de chômage. Les prédictions du modèle sont donc très proches de la réalité.
+
+```{r}
+summary(modele_final)
+```
+
+## B) Interpretation 
+
+**GDPPA :** La relation utilisé entre la variable à expliquer taux de chômage et la variable explicative PIB par habitant dans notre modèle est du type Log-Log. De fait, le coefficient obtenu à partir de la régression s'interprète en termes d'élasticité. Autremendit, une augmentation de 10% du PIB par habitant entrainera, toutes choses égale par ailleurs, une diminution de 4,52% du taux de chômage.
+
+**Debt.GDP :** De même pour la variable explicative ratio dette/PIB, la relation avec le taux de chômage est du type Log-Log. En termes d'élasticité, cela signifie qu'une augmentation de 10% du ratio dette sur PIB entrainera une augmentation de 3,21% sur le taux de chômage.
+
+
+**Interest.Rate :** Ici, la relation utilisé entre la variable à expliquer taux de chômage et la variable explicative taux d'intérêt dans notre modèle est du type Log-Niveau. Le coefficient obtenu permet de connaître, une fois multiplié par 100, dans quelle mesure varie le taux de chômage pour un point de pourcentage supplémentaire sur le taux d'intérêt. Pour un point de pourcentage supplémentaire sur le taux d'intérêt, le taux de chômage diminuerait de 8,2%.
+
+
+**Inflation.Rate :** De même pour la variable explicative taux d'inflation, la relation avec le taux de chômage est du type Log-Niveau. Cela signifie qu'un point de pourcentage supplémentaire sur le taux d'inflation entrainera une augmentation de 1,2% sur le taux de chômage.
+
+
+**Gov..Budget :** Aussi pour la variable explicative solde budgetaire du gouvernement, la relation avec le taux de chômage est du type Log-Niveau. Cela signifie qu'une unité supplémentaire dans le solde budgetaire du gouvernement entrainera une augmentation de 2% sur le taux de chômage.
+Ce résultat ne semble pas pertinent, nous devrions plutôt avoir une relation négative entre les deux variables. En effet, lors de l'analyse des corrélations, le coefficient de corrélation entre le solde budgetaire du gouvernement et le taux de chômage était de -0.0296. Le coefficient n'étant pas significatif, nous l'omettrons dans la réponse à la problématique.
+
+
+<br/>  
+
+**Conclusion :**  
+
+Le modèle économétrique que nous avons ajusté nous a permis de caractériser le chômage en Europe. Quatre des huit facteurs initiaux nous permettent d'avoir une bonne vision des facteurs influant sur le taux de chômage. D'un côté, le PIB par habitant (GDPPA) et le taux d'intérêt (Interest.Rate) favorisent la diminution du taux de chômage à mesure qu'ils augmentent. De l'autre côté, le taux d'inflation (Inflation.Rate) et le ratio dette sur PIB (Debt.GDP) favorisent l'augmentation du taux de chômage.
+
+Ainsi, selon ce modèle, nous pouvons dire que généralement en Europe, un pays ayant un PIB par habitant et un taux d'intérêt supérieurs aux autres pays, et en parallèle un taux d'inflation et un ratio dette sur PIB plus faibles que les autres, aura également un taux de chômage plus faible.
+
+# **V - Introduction de la variable indicatrice dans le modèle final**
+
+## A) Les pays fondateurs de L'UE sont-ils avantagés ?
+
+A présent, nous souhaitant prendre en compte le facteur binaire qui distingue les 15 premiers pays fondateurs de l'Union Européenne des autres afin de vérifier si il existe une diférence structurel entre ces deux groupes.
+
+Le modèle que nous allons étudier est de la forme :  
+$Log(Jobless.Rate) = \hat{\beta_0} + \hat{\beta_1}*Interest.Rate + \hat{\beta_2}*Inflation.Rate +  \hat{\beta_3}*Log(Debt.GDP) + \hat{\beta_4}*Log(GDPPA) + \hat{\beta_5}*Gov..Budget + \hat{\beta_6}*Indicatrice$ , avec 
+
+$$Indicatrice=\left\lbrace
+\begin{array}{ll}
+1&\text{si parmis les 15 pays fondateurs de l'UE}
+\\
+0&
+\text{sinon}
+\end{array}\right.$$
+
+```{r, echo=FALSE, warning=FALSE}
+modele_indicatrice = lm(log(Jobless.Rate) ~ Interest.Rate + Inflation.Rate + log(Debt.GDP) + log(GDPPA) + Gov..Budget + indicatrice, data = base2)
+
+stargazer(modele_indicatrice, type="text", title = "Resumé du modèle finale avec indicatrice")
+```
+
+Le coeffcient 0.256 associé à la variable indicatrice ne passe pas le test de Student, il n'est donc, a priori, pas significatif. Le fait d'être parmis les 15 premiers pays à avoir intégrer l'Union Européenne n'a pas d'impact sur le taux de chômage.
+
+
+## B) La guerre en Ukraine modifie-t-elle significativement nos résultats ?
+
+En début d'analyse nous avons pris la décision de retirer l'Ukraine de nos observations. On pourrait se demandé si ce choix était réellement nécessaire. A partir d'une variable indicatrice, nous examinerons si, oui ou non, omettre l'Ukraine était nécessaire.
+
+Le modèle que nous allons étudier est de la forme :  
+$Log(Jobless.Rate) = \hat{\beta_0} + \hat{\beta_1}*Interest.Rate + \hat{\beta_2}*Inflation.Rate +  \hat{\beta_3}*Log(Debt.GDP) + \hat{\beta_4}*Log(GDPPA) + \hat{\beta_5}*Gov..Budget + \hat{\beta_6}*Indicatrice$ , avec 
+
+$$Indicatrice=\left\lbrace
+\begin{array}{ll}
+1&\text{Pour  l' Ukraine}
+\\
+0&
+\text{sinon}
+\end{array}\right.$$
+
+```{r, echo=F}
+base3 = read.table("data/Economy_Indicators.csv" , sep = ",", dec = "." , header = T , na.strings = "NA" , row.names = "Country")
+
+base3$GDPPA = (base3$GDP)/base3$Population
+
+#Suppression de la variable
+base3 = base3[, c("Jobless.Rate","GDPPA","GDP.Year.over.Year","Interest.Rate",
+                  "Inflation.Rate","Gov..Budget","Debt.GDP","Current.Account")]
+
+base3 = na.omit(base3[-which( row.names(base3)=="Euro Area"),])
+
+base3$indicatrice = 0
+
+base3[which(rownames(base3)=="Ukraine"), "indicatrice"] = 1
+```
+
+```{r, echo=FALSE, warning=FALSE}
+modele_Ukraine = lm(log(Jobless.Rate) ~ Interest.Rate + Inflation.Rate + log(Debt.GDP) + log(GDPPA) + Gov..Budget + indicatrice, data = base3)
+
+stargazer(modele_Ukraine, type="text", title = "Resumé du modèle finale distingant l'Ukraine")
+```
+
+Le coefficient de de régression de l'indicatrice est significativement différent de 0, le taux de chômage en Ukraine est anormalement élevé (+1,533) en 2022. Cette hausse peut être dû à la guerre.
+
+Pour aller plus loin nous pouvons étudier les résidus du même modèle sans l'indicatrice afin de vérifier qu'il n'ait pas d'effet levier, de point aberrant, de point influent.
+
+```{r, echo=FALSE}
+modele_Ukraine2 = lm(log(Jobless.Rate) ~ Interest.Rate + Inflation.Rate + log(Debt.GDP) + log(GDPPA) + Gov..Budget, data = base3)
+
+ddl = 33
+qt_975 = qt(0.975, ddl)
+#Residus studentisé
+residus = rstudent(modele_Ukraine2)
+```
+
+```{r, echo=F}
+plot(residus, main = "graphe des residus studentises", ylab = "Observation", ylim=c(-4.5,4.5))
+abline(h=c(-qt_975, qt_975), lwd=3, col="red")
+lines(loess.smooth(x=(1:length(residus)), y=residus), lwd=3, col="orange")
+```
+
+
+```{r}
+nb_val_abe = length( residus[which( residus>qt_975 | residus<(-qt_975) )] )
+nb_val_abe
+```
+
+**Commentaire** : 
+
+* Il y a deux valeurs aberrantes, l'Ukraine et la Bosnie-Herzégovine.
+
+```{r, echo=F}
+hist(residus, freq = F)
+lines(density(residus), col="red")
+```
+
+
+**Commentaire** : L'histogramme des résidus et sa densité ne ressemble pas à une distribution de loi normale centré en 0 et de variane.
+
+```{r, echo=F}
+# Test de normalité des résidus
+shapiro.test(residus)
+```
+
+En accord avec notre analyse graphique, les résidus ne passe pas le test de normalité des résidus.
+
+```{r, echo=F}
+n = nrow(base3)
+p = 5
+points_import = influence.measures(modele_Ukraine2)$infmat
+
+points_levier = which(points_import[, "hat"] >= (3*p)/n)
+seuil_Cook = qf(.90, 5, 34)
+points_influent = which(points_import[, "cook.d"] >= seuil_Cook)
+```
+
+
+```{r, echo=F}
+#Effet levier
+barplot(points_import[, "hat"], main="Variable effet levier")
+abline( h=(3*p)/n, lwd=3, col="red")
+
+points_import[which(points_import[, "hat"]>=(3*p)/n), "hat"]
+```
+
+**Commentaire** : Trois pays ont un effet levier dans notre modèle : la Norvège, l'Ukraine et la Turquie
+
+```{r, echo=F}
+#Point influent
+barplot(points_import[, "cook.d"], main="Variable influente")
+abline( h=seuil_Cook, lwd=3, col="red")
+ 
+row.names(points_import)[ which(points_import[, "cook.d"]>=0.9) ]
+```
+
+**Commentaire** : La distance de Cook mesuré pour l'Ukraine (0.97) est très proche de 1 ce qui signifie que l'Ukraine contribue très fortement au pouvoir explicatif du modèle.
+  
+  
+Au vu des résultats que nous avons obtenus, il a été judicieux d'omettre l'Ukraine de notre analyse. En effet, celle-ci aurait eu un effet significatif sur les résultats que nous avons obtenus précédemment.
